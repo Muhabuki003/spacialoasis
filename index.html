@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Particle Gesture Control</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Inter', sans-serif; }
+        canvas { display: block; }
+        
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 280px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            z-index: 10;
+        }
+
+        .control-group { margin-bottom: 15px; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; text-transform: uppercase; opacity: 0.8; }
+        select, input[type="color"] {
+            width: 100%;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        #video-container {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 240px;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            transform: scaleX(-1); /* Mirror for natural interaction */
+        }
+        video { width: 100%; display: block; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-panel">
+        <h2 style="margin-top:0; font-weight: 300;">Particle Control</h2>
+        <div class="control-group">
+            <label>Template</label>
+            <select id="template-select">
+                <option value="cloud">Particle Cloud</option>
+                <option value="heart">Heart</option>
+                <option value="saturn">Saturn</option>
+                <option value="fireworks">Fireworks</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Particle Color</label>
+            <input type="color" id="color-picker" value="#00ffcc">
+        </div>
+        <div style="font-size: 11px; opacity: 0.6;">
+            Pinch thumb & index finger to scale.
+        </div>
+    </div>
+
+    <div id="video-container">
+        <video id="webcam" autoplay playsinline></video>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- Setup Three.js Scene ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.z = 5;
+
+        // --- Particle System Logic ---
+        const particleCount = 10000;
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        const material = new THREE.PointsMaterial({ size: 0.02, transparent: true, blending: THREE.AdditiveBlending });
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        function createShape(type) {
+            const posAttr = geometry.attributes.position;
+            for (let i = 0; i < particleCount; i++) {
+                let x, y, z;
+                if (type === 'heart') {
+                    const t = Math.random() * Math.PI * 2;
+                    x = 0.15 * (16 * Math.pow(Math.sin(t), 3));
+                    y = 0.15 * (13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+                    z = (Math.random() - 0.5) * 0.5;
+                } else if (type === 'saturn') {
+                    const isRing = Math.random() > 0.5;
+                    if (isRing) {
+                        const r = 2 + Math.random() * 0.5;
+                        const angle = Math.random() * Math.PI * 2;
+                        x = Math.cos(angle) * r;
+                        y = (Math.random() - 0.5) * 0.1;
+                        z = Math.sin(angle) * r;
+                    } else {
+                        const r = 1.2 * Math.cbrt(Math.random());
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(2 * Math.random() - 1);
+                        x = r * Math.sin(phi) * Math.cos(theta);
+                        y = r * Math.sin(phi) * Math.sin(theta);
+                        z = r * Math.cos(phi);
+                    }
+                } else { // Default Cloud
+                    x = (Math.random() - 0.5) * 5;
+                    y = (Math.random() - 0.5) * 5;
+                    z = (Math.random() - 0.5) * 5;
+                }
+                positions[i * 3] = x;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = z;
+            }
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        }
+
+        createShape('cloud');
+
+        // --- MediaPipe Gesture Detection ---
+        const videoElement = document.getElementById('webcam');
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const hand = results.multiHandLandmarks[0];
+                const thumbTip = hand[4];
+                const indexTip = hand[8];
+
+                // Calculate Euclidean distance for "tension"
+                const dist = Math.sqrt(
+                    Math.pow(thumbTip.x - indexTip.x, 2) + 
+                    Math.pow(thumbTip.y - indexTip.y, 2)
+                );
+
+                // Map gesture distance to 3D scale 
+                const targetScale = Math.max(0.5, dist * 15);
+                particles.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
+            }
+        });
+
+        const cameraFeed = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 640, height: 480
+        });
+        cameraFeed.start();
+
+        // --- Event Listeners ---
+        document.getElementById('template-select').addEventListener('change', (e) => createShape(e.target.value));
+        document.getElementById('color-picker').addEventListener('input', (e) => {
+            material.color.set(e.target.value);
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            particles.rotation.y += 0.002;
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
