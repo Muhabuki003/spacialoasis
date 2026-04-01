@@ -449,6 +449,12 @@ let handPresent = false;
 let particleTarget = new THREE.Vector3();
 let particleScale  = new THREE.Vector3(1,1,1);
 
+// Wrist rotation — target Euler angles driven by hand pose
+let rotTarget = { x: 0, y: 0, z: 0 };
+let rotCurrent = { x: 0, y: 0, z: 0 };
+// Auto-spin accumulator (used when no hand present)
+let autoSpinY = 0;
+
 // Swipe detection: circular buffer of wrist X positions
 const SWIPE_HISTORY = 18;
 const wristXHistory = new Array(SWIPE_HISTORY).fill(null);
@@ -464,12 +470,16 @@ hands.onResults((results) => {
     if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
         handPresent = true;
         trackDot.classList.add('active');
-        gText.textContent = 'TRACKING';
+        gText.textContent = 'ROTATING';
 
         const lm = results.multiHandLandmarks[0];
-        const wrist = lm[0];
-        const indexTip = lm[8];
-        const thumbTip = lm[4];
+        const wrist     = lm[0];
+        const indexTip  = lm[8];
+        const thumbTip  = lm[4];
+        const middleMCP = lm[9];   // base of middle finger
+        const middleTip = lm[12];  // tip of middle finger
+        const indexMCP  = lm[5];   // index knuckle
+        const pinkyMCP  = lm[17];  // pinky knuckle
 
         // Map to Three.js screen space (mirrored X)
         const sx = (1 - indexTip.x - 0.5) * 10 * (innerWidth / innerHeight);
@@ -480,6 +490,29 @@ hands.onResults((results) => {
         const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
         const scale = Math.max(0.15, pinchDist * 14);
         particleScale.lerp(new THREE.Vector3(scale, scale, scale), 0.12);
+
+        // ── Wrist Rotation ──────────────────────────────────────
+        // ROLL (Z): screen-space angle of wrist→middleMCP vector
+        // mirrored X: use (mid.x - wrist.x) but flip sign for mirror
+        const dxRoll = -(middleMCP.x - wrist.x); // flip for mirror
+        const dyRoll = -(middleMCP.y - wrist.y);  // y up in Three.js
+        const roll = Math.atan2(dxRoll, dyRoll);   // 0 = hand pointing up
+
+        // PITCH (X): how much palm tilts toward/away camera
+        // MediaPipe z: negative = closer to camera
+        // If fingertip z < wrist z → fingers closer → hand tilted toward cam
+        const pitch = (wrist.z - middleTip.z) * 3.0;
+
+        // YAW (Y): wrist twist — compare Z depth of index vs pinky knuckle
+        // When hand rotates right (thumb toward cam), indexMCP gets more negative z
+        const yaw = (pinkyMCP.z - indexMCP.z) * 5.0;
+
+        rotTarget.x = pitch;
+        rotTarget.y = yaw;
+        rotTarget.z = roll;
+
+        // Sync auto-spin to current real rotation so handoff is seamless
+        autoSpinY = rotCurrent.y;
 
         // Swipe detection via wrist velocity
         const wristX = 1 - wrist.x; // mirrored
@@ -588,12 +621,25 @@ function animate() {
     geometry.attributes.position.needsUpdate = true;
     geometry.attributes.color.needsUpdate    = true;
 
-    // Apply hand tracking
+    // Apply hand tracking position & scale
     particleSystem.position.lerp(particleTarget, 0.15);
     particleSystem.scale.lerp(particleScale, 0.10);
 
-    // Slow base rotation (overridden slightly by model)
-    particleSystem.rotation.y += 0.006;
+    // ── Rotation: wrist-driven when hand present, auto-spin when not ──
+    if (handPresent) {
+        // Smooth lerp toward wrist pose rotation
+        const lerpSpeed = 0.12;
+        rotCurrent.x += (rotTarget.x - rotCurrent.x) * lerpSpeed;
+        rotCurrent.y += (rotTarget.y - rotCurrent.y) * lerpSpeed;
+        rotCurrent.z += (rotTarget.z - rotCurrent.z) * lerpSpeed;
+    } else {
+        // Gentle auto-spin on Y, other axes drift back to 0
+        autoSpinY += 0.006;
+        rotCurrent.x += (0 - rotCurrent.x) * 0.03;
+        rotCurrent.y = autoSpinY;
+        rotCurrent.z += (0 - rotCurrent.z) * 0.03;
+    }
+    particleSystem.rotation.set(rotCurrent.x, rotCurrent.y, rotCurrent.z);
 
     renderer.render(scene, camera);
 }
