@@ -459,7 +459,7 @@ let autoSpinY = 0;
 const SWIPE_HISTORY = 18;
 const wristXHistory = new Array(SWIPE_HISTORY).fill(null);
 let wristHistIdx = 0;
-let lastSwipeTime = 0;
+let LastSwipeTime = 0;
 
 const hands = new Hands({
     locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
@@ -474,7 +474,7 @@ hands.onResults((results) => {
 
         const lm = results.multiHandLandmarks[0];
         const wrist     = lm[0];
-        const indexTip  = lm[8];
+        const indexTip  = lm[0];
         const thumbTip  = lm[4];
         const middleMCP = lm[9];   // base of middle finger
         const middleTip = lm[12];  // tip of middle finger
