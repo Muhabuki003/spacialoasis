@@ -4,182 +4,614 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AR Particle Mirror</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@300;600&display=swap" rel="stylesheet">
     <style>
-        body { margin: 0; overflow: hidden; background: #000; font-family: 'Inter', sans-serif; }
-        
-        /* Full-screen Background Video */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #000; font-family: 'Syne', sans-serif; }
+
         #webcam {
             position: absolute;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
             object-fit: cover;
-            transform: scaleX(-1); /* Mirror effect */
-            z-index: -1;
+            transform: scaleX(-1);
+            z-index: 0;
         }
 
         canvas {
             position: absolute;
-            top: 0;
-            left: 0;
-            pointer-events: none; /* Let clicks pass through if needed */
+            top: 0; left: 0;
+            z-index: 1;
+            pointer-events: none;
         }
-        
+
+        /* Model Name Flash */
+        #model-label {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'Space Mono', monospace;
+            font-size: clamp(28px, 5vw, 56px);
+            font-weight: 700;
+            color: #fff;
+            letter-spacing: 0.3em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0;
+            text-shadow: 0 0 40px currentColor, 0 0 80px currentColor;
+            z-index: 20;
+            transition: opacity 0.15s ease;
+            white-space: nowrap;
+        }
+
+        #model-label.visible {
+            opacity: 1;
+        }
+
+        /* Swipe Hint Arrows */
+        #swipe-hint-left, #swipe-hint-right {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 28px;
+            color: rgba(255,255,255,0.15);
+            z-index: 15;
+            pointer-events: none;
+            transition: color 0.2s, transform 0.2s;
+            font-family: 'Space Mono', monospace;
+        }
+        #swipe-hint-left { left: 24px; }
+        #swipe-hint-right { right: 24px; }
+        #swipe-hint-left.active { color: rgba(255,255,255,0.9); transform: translateY(-50%) translateX(-8px); }
+        #swipe-hint-right.active { color: rgba(255,255,255,0.9); transform: translateY(-50%) translateX(8px); }
+
+        /* UI Panel */
         #ui-panel {
             position: absolute;
-            top: 20px;
-            right: 20px;
-            width: 260px;
-            padding: 20px;
-            background: rgba(0, 0, 0, 0.4);
-            backdrop-filter: blur(12px);
-            border-radius: 15px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            color: white;
+            bottom: 28px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 20px;
+            background: rgba(0,0,0,0.45);
+            backdrop-filter: blur(16px);
+            border-radius: 50px;
+            border: 1px solid rgba(255,255,255,0.1);
             z-index: 10;
         }
 
-        .control-group { margin-bottom: 15px; }
-        label { display: block; font-size: 10px; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; }
-        select, input[type="color"] {
-            width: 100%;
-            padding: 10px;
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            color: white;
-            border-radius: 8px;
+        .model-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.2);
+            border: 1px solid rgba(255,255,255,0.3);
+            transition: all 0.3s ease;
+            cursor: pointer;
         }
+        .model-dot.active {
+            background: #fff;
+            box-shadow: 0 0 10px #fff, 0 0 20px var(--accent);
+            transform: scale(1.4);
+        }
+
+        /* Gesture indicator */
+        #gesture-status {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: rgba(255,255,255,0.35);
+            z-index: 10;
+            text-transform: uppercase;
+        }
+
+        #gesture-status .dot {
+            display: inline-block;
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: rgba(100, 255, 160, 0.4);
+            margin-right: 8px;
+            vertical-align: middle;
+            transition: background 0.2s;
+        }
+        #gesture-status .dot.active {
+            background: #64ffa0;
+            box-shadow: 0 0 8px #64ffa0;
+        }
+
+        /* Color picker hidden but functional */
+        #color-picker { display: none; }
     </style>
 </head>
 <body>
 
-    <video id="webcam" autoplay playsinline></video>
+<video id="webcam" autoplay playsinline muted></video>
 
-    <div id="ui-panel">
-        <h3 style="margin: 0 0 15px 0; font-weight: 400;">AlivioVital AR</h3>
-        <div class="control-group">
-            <label>Shape Template</label>
-            <select id="template-select">
-                <option value="heart">Heart</option>
-                <option value="saturn">Saturn</option>
-                <option value="cloud">Stardust</option>
-            </select>
-        </div>
-        <div class="control-group">
-            <label>Aura Color</label>
-            <input type="color" id="color-picker" value="#00f2ff">
-        </div>
-    </div>
+<div id="model-label"></div>
+<div id="swipe-hint-left">◀</div>
+<div id="swipe-hint-right">▶</div>
 
-    <script type="importmap">
-        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<div id="gesture-status">
+    <span class="dot" id="track-dot"></span>
+    <span id="gesture-text">AWAITING HAND</span>
+</div>
 
-    <script type="module">
-        import * as THREE from 'three';
+<div id="ui-panel" id="dots-container"></div>
 
-        // --- Scene Setup ---
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // Alpha for transparency
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        document.body.appendChild(renderer.domElement);
+<input type="color" id="color-picker" value="#00f2ff">
 
-        camera.position.z = 5;
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
 
-        // --- Particle System ---
-        const particleCount = 8000;
-        const geometry = new THREE.BufferGeometry();
-        const positions = new Float32Array(particleCount * 3);
-        const material = new THREE.PointsMaterial({ 
-            size: 0.04, 
-            transparent: true, 
-            opacity: 0.8,
-            blending: THREE.AdditiveBlending 
-        });
-        const particles = new THREE.Points(geometry, material);
-        scene.add(particles);
+<script type="module">
+import * as THREE from 'three';
 
-        function createShape(type) {
-            for (let i = 0; i < particleCount; i++) {
-                let x, y, z;
-                if (type === 'heart') {
-                    const t = Math.random() * Math.PI * 2;
-                    x = 0.1 * (16 * Math.pow(Math.sin(t), 3));
-                    y = 0.1 * (13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
-                    z = (Math.random() - 0.5) * 0.2;
-                } else if (type === 'saturn') {
-                    const isRing = Math.random() > 0.4;
-                    if (isRing) {
-                        const r = 1.5 + Math.random() * 0.4;
-                        const a = Math.random() * Math.PI * 2;
-                        x = Math.cos(a) * r; y = (Math.random()-0.5)*0.1; z = Math.sin(a) * r;
-                    } else {
-                        const r = 0.8 * Math.cbrt(Math.random());
-                        const theta = Math.random() * Math.PI * 2, phi = Math.acos(2 * Math.random() - 1);
-                        x = r * Math.sin(phi) * Math.cos(theta); y = r * Math.sin(phi) * Math.sin(theta); z = r * Math.cos(phi);
+// ─── Scene ───────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
+camera.position.z = 5;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+// ─── Particle Setup ───────────────────────────────────────────────
+const PARTICLE_COUNT = 14000;
+const geometry = new THREE.BufferGeometry();
+const positions = new Float32Array(PARTICLE_COUNT * 3);
+const colors    = new Float32Array(PARTICLE_COUNT * 3);
+
+geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geometry.setAttribute('color',    new THREE.BufferAttribute(colors, 3));
+
+const material = new THREE.PointsMaterial({
+    size: 0.035,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+});
+
+const particleSystem = new THREE.Points(geometry, material);
+scene.add(particleSystem);
+
+const _col = new THREE.Color();
+const _vec = new THREE.Vector3();
+
+// ─── Lorenz Attractor Pre-computation ────────────────────────────
+// Pre-compute a Lorenz trail to sample from
+const lorenzPts = [];
+{
+    let lx = 0.1, ly = 0, lz = 0;
+    const dt = 0.003, sigma = 10, rho = 28, beta = 8/3;
+    for (let k = 0; k < 60000; k++) {
+        const dx = sigma * (ly - lx);
+        const dy = lx * (rho - lz) - ly;
+        const dz = lx * ly - beta * lz;
+        lx += dx * dt; ly += dy * dt; lz += dz * dt;
+        if (k > 1000) lorenzPts.push(lx, ly, lz - 25);
+    }
+}
+
+// ─── Model Definitions (casberry-style per-frame functions) ──────
+// Each receives: i (index), count, t (time in seconds)
+// Must set positions[i*3], positions[i*3+1], positions[i*3+2]
+// and colors[i*3], colors[i*3+1], colors[i*3+2]
+
+const MODELS = [
+    {
+        name: 'HEART',
+        accent: '#ff4d6d',
+        compute(i, count, t) {
+            const ratio = i / count;
+            const angle = ratio * Math.PI * 2;
+            // Parametric heart with animated pulse
+            const pulse = 1 + 0.08 * Math.sin(t * 2.5);
+            const bx = 16 * Math.pow(Math.sin(angle), 3);
+            const by = 13 * Math.cos(angle) - 5 * Math.cos(2*angle) - 2 * Math.cos(3*angle) - Math.cos(4*angle);
+            // Scatter particles in 3D volume around the heart curve
+            const noise = (Math.sin(i * 127.1) * 0.5 + 0.5);
+            const shell = noise < 0.7 ? noise * 0.15 : (noise - 0.7) * 3;
+            const nx = (Math.sin(i * 43758.5) % 1) * 2 - 1;
+            const ny = (Math.sin(i * 93178.3) % 1) * 2 - 1;
+            const nz = (Math.sin(i * 53741.2) % 1) * 2 - 1;
+            positions[i*3]   = (bx * 0.1 + nx * shell) * pulse;
+            positions[i*3+1] = (by * 0.1 + ny * shell) * pulse;
+            positions[i*3+2] = nz * shell * 0.8;
+            // Hot pink → magenta gradient
+            _col.setHSL(0.96 - ratio * 0.08 + 0.03 * Math.sin(t + ratio * 6), 1.0, 0.55 + 0.15 * shell);
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    },
+    {
+        name: 'GALAXY',
+        accent: '#a78bfa',
+        compute(i, count, t) {
+            const ratio = i / count;
+            const armCount = 3;
+            const arm = i % armCount;
+            const armOffset = (arm / armCount) * Math.PI * 2;
+            const r = 0.4 + ratio * 2.0;
+            const spin = r * 2.2 + t * 0.12;
+            const angle = armOffset + spin;
+            const spread = (1 - Math.exp(-r * 0.8)) * 0.35;
+            const rx = (Math.sin(i * 43758.5 + 1.7) % 1) * 2 - 1;
+            const ry = (Math.sin(i * 93178.3 + 2.1) % 1) * 2 - 1;
+            const rz = (Math.sin(i * 53741.2 + 0.9) % 1) * 2 - 1;
+            positions[i*3]   = Math.cos(angle) * r + rx * spread;
+            positions[i*3+1] = (ry * spread * 0.3) * (1 - r * 0.3);
+            positions[i*3+2] = Math.sin(angle) * r + rz * spread;
+            // Purple → cyan → white core
+            const coreness = Math.max(0, 1 - r * 0.55);
+            _col.setHSL(0.72 - ratio * 0.22, 0.85, 0.35 + coreness * 0.45);
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    },
+    {
+        name: 'DNA HELIX',
+        accent: '#00f2ff',
+        compute(i, count, t) {
+            const ratio = i / count;
+            const strand = i % 3; // 0, 1 = helices; 2 = rungs
+            const h = (ratio - 0.5) * 6;
+            if (strand === 2) {
+                // Rungs connecting the two strands
+                const rungIndex = Math.floor(i / 3);
+                const rRatio = rungIndex / (count / 3);
+                const rH = (rRatio - 0.5) * 6;
+                const ang = rH * 1.5 + t * 0.6;
+                const rungT = (Math.sin(i * 43758.5) % 1) * 2 - 1; // -1 to 1 along rung
+                const r = 0.65;
+                positions[i*3]   = Math.cos(ang) * r * rungT;
+                positions[i*3+1] = rH;
+                positions[i*3+2] = Math.sin(ang) * r * rungT;
+                _col.setHSL(0.55, 0.9, 0.6);
+            } else {
+                const ang = h * 1.5 + (strand === 1 ? Math.PI : 0) + t * 0.6;
+                const r = 0.65 + (Math.sin(i * 93178.3) % 0.05);
+                positions[i*3]   = Math.cos(ang) * r;
+                positions[i*3+1] = h;
+                positions[i*3+2] = Math.sin(ang) * r;
+                // Strand 0 = cyan, strand 1 = hot pink
+                _col.setHSL(strand === 0 ? 0.52 : 0.94, 1.0, 0.58 + ratio * 0.12);
+            }
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    },
+    {
+        name: 'LORENZ',
+        accent: '#ff9500',
+        compute(i, count, t) {
+            const maxPts = lorenzPts.length / 3;
+            // Time-shifting window through the attractor
+            const offset = Math.floor(t * 800) % maxPts;
+            const idx = ((Math.floor(i * maxPts / count) + offset) % maxPts) * 3;
+            const scale = 0.065;
+            positions[i*3]   = lorenzPts[idx]   * scale;
+            positions[i*3+1] = lorenzPts[idx+1] * scale;
+            positions[i*3+2] = lorenzPts[idx+2] * scale * 0.5;
+            // Hue based on position in attractor trajectory
+            const norm = (i / count + t * 0.04) % 1;
+            _col.setHSL(0.07 + norm * 0.25, 1.0, 0.5 + 0.15 * Math.sin(norm * Math.PI * 4));
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    },
+    {
+        name: 'TORUS KNOT',
+        accent: '#39ff14',
+        compute(i, count, t) {
+            const ratio = i / count;
+            const p = 3, q = 7;
+            const phi = ratio * Math.PI * 2 * p + t * 0.4;
+            const theta = ratio * Math.PI * 2 * q + t * 0.15;
+            const R = 1.4, r = 0.5;
+            // Add volumetric spread
+            const spread = 0.06;
+            const sx = (Math.sin(i * 43758.5) % 1) * spread * 2 - spread;
+            const sy = (Math.sin(i * 93178.3) % 1) * spread * 2 - spread;
+            const sz = (Math.sin(i * 53741.2) % 1) * spread * 2 - spread;
+            const cx = (R + r * Math.cos(theta)) * Math.cos(phi);
+            const cy = (R + r * Math.cos(theta)) * Math.sin(phi);
+            const cz = r * Math.sin(theta);
+            positions[i*3]   = cx * 0.8 + sx;
+            positions[i*3+1] = cy * 0.8 + sy;
+            positions[i*3+2] = cz * 0.8 + sz;
+            _col.setHSL(0.33 + ratio * 0.18, 1.0, 0.48 + 0.12 * Math.sin(ratio * Math.PI * 8 + t));
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    },
+    {
+        name: 'BLACK HOLE',
+        accent: '#ff6b00',
+        compute(i, count, t) {
+            const ratio = i / count;
+            const seed1 = Math.sin(i * 43758.5) * 0.5 + 0.5;
+            const seed2 = Math.sin(i * 93178.3) * 0.5 + 0.5;
+            const seed3 = Math.sin(i * 53741.2) * 0.5 + 0.5;
+
+            if (ratio < 0.6) {
+                // Accretion disk
+                const r = 0.35 + seed1 * 1.8;
+                const diskAngle = seed2 * Math.PI * 2 + t * (0.5 / Math.max(r, 0.5));
+                const diskY = (seed3 - 0.5) * 0.1 * (1 / r);
+                positions[i*3]   = Math.cos(diskAngle) * r;
+                positions[i*3+1] = diskY;
+                positions[i*3+2] = Math.sin(diskAngle) * r;
+                // Hot orange/yellow near center → red far out
+                const heat = 1 - Math.min(r / 2.0, 1);
+                _col.setHSL(0.07 - heat * 0.07, 1.0, 0.4 + heat * 0.4);
+            } else if (ratio < 0.85) {
+                // Relativistic jets (top + bottom)
+                const jetRatio = (ratio - 0.6) / 0.25;
+                const jY = (jetRatio * 2.5) * (seed1 > 0.5 ? 1 : -1);
+                const jR = jetRatio * 0.25 * seed2;
+                const jA = seed3 * Math.PI * 2 + t;
+                positions[i*3]   = Math.cos(jA) * jR;
+                positions[i*3+1] = jY;
+                positions[i*3+2] = Math.sin(jA) * jR;
+                _col.setHSL(0.6, 0.9, 0.55 + jetRatio * 0.2);
+            } else {
+                // Event horizon glow
+                const ehR = 0.25 + seed1 * 0.12;
+                const ehA = seed2 * Math.PI * 2 + t * 0.3;
+                const ehPhi = Math.acos(2 * seed3 - 1);
+                positions[i*3]   = ehR * Math.sin(ehPhi) * Math.cos(ehA);
+                positions[i*3+1] = ehR * Math.sin(ehPhi) * Math.sin(ehA);
+                positions[i*3+2] = ehR * Math.cos(ehPhi);
+                _col.setHSL(0.08, 1.0, 0.7 + seed1 * 0.2);
+            }
+            colors[i*3] = _col.r; colors[i*3+1] = _col.g; colors[i*3+2] = _col.b;
+        }
+    }
+];
+
+// ─── Model State ─────────────────────────────────────────────────
+let currentModelIndex = 0;
+let targetModelIndex  = 0;
+let morphProgress = 1.0; // 1 = fully at target
+const morphPositions = new Float32Array(PARTICLE_COUNT * 3);
+const morphColors    = new Float32Array(PARTICLE_COUNT * 3);
+
+// Initialize dot nav
+const panel = document.getElementById('ui-panel');
+MODELS.forEach((m, idx) => {
+    const dot = document.createElement('div');
+    dot.className = 'model-dot' + (idx === 0 ? ' active' : '');
+    dot.addEventListener('click', () => switchModel(idx > currentModelIndex ? 'next' : 'prev', idx));
+    panel.appendChild(dot);
+});
+
+function updateDots() {
+    document.querySelectorAll('.model-dot').forEach((d, i) => {
+        d.classList.toggle('active', i === targetModelIndex);
+    });
+    const accent = MODELS[targetModelIndex].accent;
+    document.documentElement.style.setProperty('--accent', accent);
+}
+
+// Model name flash
+const labelEl = document.getElementById('model-label');
+let labelTimeout = null;
+function flashLabel(name, color) {
+    if (labelTimeout) clearTimeout(labelTimeout);
+    labelEl.textContent = name;
+    labelEl.style.color = color;
+    labelEl.classList.add('visible');
+    labelTimeout = setTimeout(() => labelEl.classList.remove('visible'), 1800);
+}
+
+let switchCooldown = false;
+function switchModel(direction, forceIndex = null) {
+    if (switchCooldown) return;
+    switchCooldown = true;
+    setTimeout(() => switchCooldown = false, 900);
+
+    const prev = targetModelIndex;
+    if (forceIndex !== null) {
+        targetModelIndex = forceIndex;
+    } else {
+        targetModelIndex = direction === 'next'
+            ? (targetModelIndex + 1) % MODELS.length
+            : (targetModelIndex - 1 + MODELS.length) % MODELS.length;
+    }
+    if (targetModelIndex === prev) { switchCooldown = false; return; }
+
+    // Snapshot current positions for morphing
+    morphPositions.set(positions);
+    morphColors.set(colors);
+    morphProgress = 0;
+
+    // Blink hint arrows
+    const hintEl = document.getElementById(direction === 'next' ? 'swipe-hint-right' : 'swipe-hint-left');
+    hintEl.classList.add('active');
+    setTimeout(() => hintEl.classList.remove('active'), 400);
+
+    flashLabel(MODELS[targetModelIndex].name, MODELS[targetModelIndex].accent);
+    updateDots();
+}
+
+// ─── Hand Tracking + Gesture ─────────────────────────────────────
+const videoEl  = document.getElementById('webcam');
+const trackDot = document.getElementById('track-dot');
+const gText    = document.getElementById('gesture-text');
+
+let handPresent = false;
+let particleTarget = new THREE.Vector3();
+let particleScale  = new THREE.Vector3(1,1,1);
+
+// Swipe detection: circular buffer of wrist X positions
+const SWIPE_HISTORY = 18;
+const wristXHistory = new Array(SWIPE_HISTORY).fill(null);
+let wristHistIdx = 0;
+let lastSwipeTime = 0;
+
+const hands = new Hands({
+    locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+});
+hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.6 });
+
+hands.onResults((results) => {
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        handPresent = true;
+        trackDot.classList.add('active');
+        gText.textContent = 'TRACKING';
+
+        const lm = results.multiHandLandmarks[0];
+        const wrist = lm[0];
+        const indexTip = lm[8];
+        const thumbTip = lm[4];
+
+        // Map to Three.js screen space (mirrored X)
+        const sx = (1 - indexTip.x - 0.5) * 10 * (innerWidth / innerHeight);
+        const sy = (0.5 - indexTip.y) * 10;
+        particleTarget.lerp(new THREE.Vector3(sx, sy, 0), 0.2);
+
+        // Pinch scale
+        const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+        const scale = Math.max(0.15, pinchDist * 14);
+        particleScale.lerp(new THREE.Vector3(scale, scale, scale), 0.12);
+
+        // Swipe detection via wrist velocity
+        const wristX = 1 - wrist.x; // mirrored
+        wristXHistory[wristHistIdx % SWIPE_HISTORY] = wristX;
+        wristHistIdx++;
+
+        const now = performance.now();
+        if (now - lastSwipeTime > 600) {
+            // Compute velocity over full history window
+            const valid = wristXHistory.filter(v => v !== null);
+            if (valid.length >= SWIPE_HISTORY) {
+                const first = wristXHistory[(wristHistIdx) % SWIPE_HISTORY];
+                const last  = wristXHistory[(wristHistIdx - 1) % SWIPE_HISTORY];
+                if (first !== null && last !== null) {
+                    const velocity = (last - first) / SWIPE_HISTORY;
+                    const THRESH = 0.025;
+                    if (velocity > THRESH) {
+                        switchModel('next');
+                        lastSwipeTime = now;
+                        gText.textContent = 'SWIPE →';
+                        wristXHistory.fill(null);
+                    } else if (velocity < -THRESH) {
+                        switchModel('prev');
+                        lastSwipeTime = now;
+                        gText.textContent = 'SWIPE ←';
+                        wristXHistory.fill(null);
                     }
-                } else {
-                    x = (Math.random() - 0.5) * 3; y = (Math.random() - 0.5) * 3; z = (Math.random() - 0.5) * 3;
                 }
-                positions[i*3] = x; positions[i*3+1] = y; positions[i*3+2] = z;
             }
-            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         }
-        createShape('heart');
+    } else {
+        handPresent = false;
+        trackDot.classList.remove('active');
+        gText.textContent = 'AWAITING HAND';
+        wristXHistory.fill(null);
+        // Gently return to origin
+        particleTarget.lerp(new THREE.Vector3(0, 0, 0), 0.05);
+        particleScale.lerp(new THREE.Vector3(1, 1, 1), 0.05);
+    }
+});
 
-        // --- Real-Space Tracking ---
-        const videoElement = document.getElementById('webcam');
-        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+const camFeed = new Camera(videoEl, {
+    onFrame: async () => { await hands.send({ image: videoEl }); },
+    width: 1280, height: 720
+});
+camFeed.start();
 
-        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7 });
+// ─── Animate ─────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+const MORPH_SPEED = 3.5; // seconds^-1
 
-        hands.onResults((results) => {
-            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-                const hand = results.multiHandLandmarks[0];
-                const indexTip = hand[8];
-                const thumbTip = hand[4];
+flashLabel(MODELS[0].name, MODELS[0].accent);
+updateDots();
 
-                // Map MediaPipe (0 to 1) to Three.js Screen Space (-5 to 5)
-                // We flip X because the video is mirrored
-                const screenX = (1 - indexTip.x - 0.5) * 10 * (window.innerWidth / window.innerHeight);
-                const screenY = (0.5 - indexTip.y) * 10;
+// Compute target model positions into a temp buffer
+const targetPositions = new Float32Array(PARTICLE_COUNT * 3);
+const targetColors    = new Float32Array(PARTICLE_COUNT * 3);
 
-                // Move the whole particle group to your hand's "Real Space" position
-                particles.position.lerp(new THREE.Vector3(screenX, screenY, 0), 0.2);
+function computeModel(modelIndex, posOut, colOut, t) {
+    const model = MODELS[modelIndex];
+    // Temporarily swap out buffers
+    const origPos = positions;
+    const origCol = colors;
+    // We write directly to posOut/colOut by temporarily pointing geometry attributes
+    // Actually just inline it
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+        model.compute(i, PARTICLE_COUNT, t);
+    }
+    // positions/colors are now target model data
+    posOut.set(positions);
+    colOut.set(colors);
+}
 
-                // Scale based on pinch tension
-                const dist = Math.sqrt(Math.pow(thumbTip.x - indexTip.x, 2) + Math.pow(thumbTip.y - indexTip.y, 2));
-                const scale = Math.max(0.2, dist * 12);
-                particles.scale.lerp(new THREE.Vector3(scale, scale, scale), 0.1);
-            }
-        });
+function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+    const delta = clock.getDelta ? 0.016 : 0.016;
 
-        const cameraFeed = new Camera(videoElement, {
-            onFrame: async () => { await hands.send({image: videoElement}); },
-            width: 1280, height: 720
-        });
-        cameraFeed.start();
-
-        // UI Listeners
-        document.getElementById('template-select').addEventListener('change', (e) => createShape(e.target.value));
-        document.getElementById('color-picker').addEventListener('input', (e) => material.color.set(e.target.value));
-
-        function animate() {
-            requestAnimationFrame(animate);
-            particles.rotation.y += 0.01;
-            renderer.render(scene, camera);
+    if (morphProgress < 1.0) {
+        // Compute new model into target buffers
+        MODELS[targetModelIndex].compute || null;
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            MODELS[targetModelIndex].compute(i, PARTICLE_COUNT, t);
         }
-        animate();
+        targetPositions.set(positions);
+        targetColors.set(colors);
 
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-    </script>
+        // Lerp from morph snapshot to target
+        morphProgress = Math.min(morphProgress + MORPH_SPEED * 0.016, 1.0);
+        const eased = morphProgress < 0.5
+            ? 4 * morphProgress * morphProgress * morphProgress
+            : 1 - Math.pow(-2 * morphProgress + 2, 3) / 2;
+
+        for (let i = 0; i < PARTICLE_COUNT * 3; i++) {
+            positions[i] = morphPositions[i] + (targetPositions[i] - morphPositions[i]) * eased;
+            colors[i]    = morphColors[i]    + (targetColors[i]    - morphColors[i])    * eased;
+        }
+    } else {
+        // Normal per-frame computation
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            MODELS[targetModelIndex].compute(i, PARTICLE_COUNT, t);
+        }
+        currentModelIndex = targetModelIndex;
+    }
+
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.color.needsUpdate    = true;
+
+    // Apply hand tracking
+    particleSystem.position.lerp(particleTarget, 0.15);
+    particleSystem.scale.lerp(particleScale, 0.10);
+
+    // Slow base rotation (overridden slightly by model)
+    particleSystem.rotation.y += 0.006;
+
+    renderer.render(scene, camera);
+}
+animate();
+
+// ─── Resize ──────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+});
+
+// ─── Keyboard shortcuts (arrow keys) ─────────────────────────────
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') switchModel('next');
+    if (e.key === 'ArrowLeft')  switchModel('prev');
+});
+
+</script>
 </body>
 </html>
